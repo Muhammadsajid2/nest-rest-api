@@ -23,6 +23,43 @@ export interface IPaginationQueryParams {
   projection: { [key: string]: number };
 }
 
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+const isIsoDateString = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  ISO_DATE_PATTERN.test(value) &&
+  !isNaN(Date.parse(value));
+
+/**
+ * `$in` on dates means "exactly one of these timestamps", which is almost
+ * never what a date filter wants. When `in` holds exactly two date strings,
+ * treat it as an inclusive range: { $gte: start, $lte: end }.
+ */
+const convertDateInToRange = (node: any): any => {
+  if (Array.isArray(node)) return node.map(convertDateInToRange);
+  if (!node || typeof node !== 'object') return node;
+
+  const inValues = node.$in;
+  if (
+    Array.isArray(inValues) &&
+    inValues.length === 2 &&
+    inValues.every(isIsoDateString)
+  ) {
+    const [a, b] = inValues;
+    const [start, end] = Date.parse(a) <= Date.parse(b) ? [a, b] : [b, a];
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { $in: _ignored, ...rest } = node;
+    return { ...convertDateInToRange(rest), $gte: start, $lte: end };
+  }
+
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [
+      key,
+      convertDateInToRange(value),
+    ]),
+  );
+};
+
 export const PaginationQueryParams = createParamDecorator(
   (data, ctx: ExecutionContext): IPaginationQueryParams => {
     const req: Request = ctx.switchToHttp().getRequest();
@@ -59,7 +96,7 @@ export const PaginationQueryParams = createParamDecorator(
     const filterStr = (req.query.filter as string) || '{}';
 
     try {
-      const filter = JSON.parse(
+      const parsedFilter = JSON.parse(
         filterStr
           .replace(
             /\b(gte|gt|lte|lt|in|nin|eq|ne|size|or|not|exists)\b/g,
@@ -67,6 +104,7 @@ export const PaginationQueryParams = createParamDecorator(
           )
           .replace(/\\/g, ''),
       );
+      const filter = convertDateInToRange(parsedFilter);
       // Parse `select` to create projection object
       const projection = select
         ? select.split(',').reduce(
