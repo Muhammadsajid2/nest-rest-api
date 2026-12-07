@@ -25,6 +25,9 @@ export class TransactionAttachment {
 
   @Prop()
   type?: string;
+
+  @Prop({ type: Types.ObjectId, ref: 'KhataFile' })
+  fileId?: Types.ObjectId;
 }
 
 @Schema({ timestamps: true })

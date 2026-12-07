@@ -4,8 +4,14 @@ import { Model, Types } from 'mongoose';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreateKhataDto, CreateKhataTransactionDto, UpdateKhataTransactionDto } from './dto';
 import { Khata, KhataDocument } from './schemas/khata.schema';
+import { KhataFile, KhataFileDocument } from './schemas/khata-file.schema';
 import { KhataActivity, KhataActivityDocument } from './schemas/khata-activity.schema';
 import { KhataTransaction, KhataTransactionDocument } from './schemas/khata-transaction.schema';
+
+type UploadedImage = { originalname: string; mimetype: string; size: number; buffer: Buffer };
+
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
 
 type CurrentUser = { _id?: Types.ObjectId; id?: string; name?: string; email?: string };
 
@@ -16,6 +22,7 @@ export class KhataService {
     @InjectModel(KhataTransaction.name) private readonly transactionModel: Model<KhataTransactionDocument>,
     @InjectModel(KhataActivity.name) private readonly activityModel: Model<KhataActivityDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(KhataFile.name) private readonly fileModel: Model<KhataFileDocument>,
   ) {}
 
   private userId(user: CurrentUser) {
@@ -169,11 +176,45 @@ export class KhataService {
     if (dto.type === 'adjustment' && !dto.description?.trim()) throw new BadRequestException('A reason is required for an adjustment');
   }
 
+  // Attachments may only point at images uploaded to this same Khata.
+  private async validateAttachments(khata: KhataDocument, attachments: CreateKhataTransactionDto['attachments'] = []) {
+    const fileIds = attachments.map((attachment) => attachment.fileId).filter(Boolean);
+    if (fileIds.length !== attachments.length) throw new BadRequestException('Every attachment must be an uploaded image');
+    const found = await this.fileModel.countDocuments({ _id: { $in: fileIds }, khataId: khata._id });
+    if (found !== new Set(fileIds).size) throw new BadRequestException('One or more attachments were not found in this Khata');
+  }
+
+  async uploadAttachment(id: string, file: UploadedImage | undefined, user: CurrentUser) {
+    const khata = await this.getAccessibleKhata(id, user);
+    if (khata.archived) throw new BadRequestException('Archived Khatas cannot be changed');
+    if (!file) throw new BadRequestException('Select an image to upload');
+    if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype)) throw new BadRequestException('Only JPG, PNG, WEBP, GIF or HEIC images can be uploaded');
+    if (file.size > MAX_IMAGE_BYTES) throw new BadRequestException('Images must be 4 MB or smaller');
+    const saved = await this.fileModel.create({
+      khataId: khata._id,
+      uploadedBy: this.userId(user),
+      name: file.originalname,
+      mimeType: file.mimetype,
+      size: file.size,
+      data: file.buffer,
+    });
+    return { fileId: saved._id, name: saved.name, type: saved.mimeType, url: `khatas/${khata._id}/attachments/${saved._id}` };
+  }
+
+  async getAttachment(id: string, fileId: string, user: CurrentUser) {
+    const khata = await this.getAccessibleKhata(id, user);
+    if (!Types.ObjectId.isValid(fileId)) throw new NotFoundException('Image not found');
+    const file = await this.fileModel.findOne({ _id: fileId, khataId: khata._id });
+    if (!file) throw new NotFoundException('Image not found');
+    return file;
+  }
+
   async addTransaction(id: string, dto: CreateKhataTransactionDto, user: CurrentUser) {
     const khata = await this.getAccessibleKhata(id, user);
     if (khata.archived) throw new BadRequestException('Archived Khatas cannot be changed');
     const normalized = this.normalizeExpense(khata, dto);
     this.validateTransaction(khata, normalized);
+    await this.validateAttachments(khata, normalized.attachments);
     const transaction = await this.transactionModel.create({ ...normalized, khataId: khata._id, transactionDate: new Date(normalized.transactionDate), createdBy: this.userId(user) });
     await this.log(khata._id, this.userId(user), normalized.type === 'settlement' ? 'settlement_completed' : normalized.type === 'adjustment' ? 'adjustment_added' : 'transaction_added', transaction._id, undefined, transaction.toObject());
     await this.refreshStatus(khata);
@@ -188,6 +229,7 @@ export class KhataService {
     const merged = { ...transaction.toObject(), ...dto } as CreateKhataTransactionDto;
     const normalized = this.normalizeExpense(khata, merged);
     this.validateTransaction(khata, normalized);
+    if (dto.attachments) await this.validateAttachments(khata, dto.attachments);
     const previousValues = transaction.toObject();
     Object.assign(transaction, normalized, { transactionDate: new Date(normalized.transactionDate), updatedBy: this.userId(user) });
     await transaction.save();

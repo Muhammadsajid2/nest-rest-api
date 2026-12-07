@@ -26,6 +26,10 @@ export class AttachmentDto {
   @IsOptional()
   @IsString()
   type?: string;
+
+  @IsOptional()
+  @IsMongoId()
+  fileId?: string;
 }
 
 export class CreateKhataTransactionDto {
@@ -67,6 +71,7 @@ export class CreateKhataTransactionDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(5)
   @ValidateNested({ each: true })
   @Type(() => AttachmentDto)
   attachments?: AttachmentDto[];
