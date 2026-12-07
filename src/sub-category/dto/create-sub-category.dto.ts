@@ -1,5 +1,5 @@
 import { IsArray, IsNotEmpty, IsOptional, IsString, IsMongoId, IsEnum } from 'class-validator';
-import { RecordStatus } from '../../constants/status.constant';
+import { RecordStatus, ToRecordStatus } from '../../constants/status.constant';
 
 export class CreateSubCategoryDto {
   @IsNotEmpty()
@@ -20,6 +20,7 @@ export class CreateSubCategoryDto {
   description?: string;
 
   @IsOptional()
+  @ToRecordStatus()
   @IsEnum(RecordStatus, { message: 'status must be either Active or InActive' })
   status?: RecordStatus;
 

@@ -8,7 +8,7 @@ import {
   IsString,
   ValidateIf,
 } from 'class-validator';
-import { RecordStatus } from '../../constants/status.constant';
+import { RecordStatus, ToRecordStatus } from '../../constants/status.constant';
 import { VideoLinkType } from '../constants/link-type.enum';
 
 export class CreateVideoDto {
@@ -59,6 +59,7 @@ export class CreateVideoDto {
   highlights?: boolean;
 
   @IsOptional()
+  @ToRecordStatus()
   @IsEnum(RecordStatus, { message: 'status must be either Active or InActive' })
   status?: RecordStatus;
 

@@ -5,6 +5,10 @@ import { Video } from './schemas/video.schema';
 import { VideoRepository } from './video.repository';
 import { IFindByIdQueryParams, IPaginationQueryParams } from '../decorators';
 import { stringToObject } from 'src/util/string-to-object.util';
+import {
+  normalizeStatusFilter,
+  withDefaultStatus,
+} from '../constants/status.constant';
 import { VideoLinkType } from './constants/link-type.enum';
 
 // Clear keys only belong to MPD links, so drop them for any other link type.
@@ -28,9 +32,9 @@ export class VideoService {
   async findAll(paginationQueryParams: IPaginationQueryParams) {
     const { limit, offset, sort, filter, populate, populateSelect, search } =
       paginationQueryParams;
-    return this.videoRepository.findPaginatedLean(
+    const result = await this.videoRepository.findPaginatedLean(
       {
-        ...filter,
+        ...normalizeStatusFilter(filter),
         ...(search ? { label: { $regex: search, $options: 'i' } } : {}),
       },
       {
@@ -41,6 +45,7 @@ export class VideoService {
         populateSelect,
       },
     );
+    return withDefaultStatus(result);
   }
 
   async findOne(

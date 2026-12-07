@@ -5,6 +5,10 @@ import { SubCategory } from './schemas/sub-category.schema';
 import { SubCategoryRepository } from './sub-category.repository';
 import { IFindByIdQueryParams, IPaginationQueryParams } from '../decorators';
 import { stringToObject } from 'src/util/string-to-object.util';
+import {
+  normalizeStatusFilter,
+  withDefaultStatus,
+} from '../constants/status.constant';
 
 @Injectable()
 export class SubCategoryService {
@@ -21,9 +25,9 @@ export class SubCategoryService {
   async findAll(paginationQueryParams: IPaginationQueryParams) {
     const { limit, offset, sort, filter, populate, populateSelect, search } =
       paginationQueryParams;
-    return this.subCategoryRepository.findPaginatedLean(
+    const result = await this.subCategoryRepository.findPaginatedLean(
       {
-        ...filter,
+        ...normalizeStatusFilter(filter),
         ...(search ? { name: { $regex: search, $options: 'i' } } : {}),
       },
       {
@@ -34,6 +38,7 @@ export class SubCategoryService {
         populateSelect,
       },
     );
+    return withDefaultStatus(result);
   }
 
   async findOne(
