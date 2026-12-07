@@ -5,6 +5,7 @@ import { Category, CategoryDocument } from '../category/schemas/category.schema'
 import { SubCategory, SubCategoryDocument } from '../sub-category/schemas/sub-category.schema';
 import { Video, VideoDocument } from '../video/schemas/video.schema';
 import { VideoLinkType } from '../video/constants/link-type.enum';
+import { ACTIVE_STATUS_FILTER } from '../constants/status.constant';
 
 @Injectable()
 export class AppContentService {
@@ -33,9 +34,9 @@ export class AppContentService {
 
   async getContent() {
     const [categories, subCategories, videos] = await Promise.all([
-      this.categoryModel.find().sort({ createdAt: -1 }).lean(),
-      this.subCategoryModel.find().sort({ createdAt: -1 }).lean(),
-      this.videoModel.find().sort({ createdAt: -1 }).lean(),
+      this.categoryModel.find(ACTIVE_STATUS_FILTER).sort({ createdAt: -1 }).lean(),
+      this.subCategoryModel.find(ACTIVE_STATUS_FILTER).sort({ createdAt: -1 }).lean(),
+      this.videoModel.find(ACTIVE_STATUS_FILTER).sort({ createdAt: -1 }).lean(),
     ]);
 
     return {
@@ -79,7 +80,25 @@ export class AppContentService {
   }
 
   async getVideosContent() {
-    const videos = await this.videoModel.find().sort({ createdAt: -1 }).lean();
+    const [categories, subCategories, allVideos] = await Promise.all([
+      this.categoryModel.find(ACTIVE_STATUS_FILTER).select('_id').lean(),
+      this.subCategoryModel.find(ACTIVE_STATUS_FILTER).select('_id').lean(),
+      this.videoModel.find(ACTIVE_STATUS_FILTER).sort({ createdAt: -1 }).lean(),
+    ]);
+    const activeCategoryIds = new Set(categories.map((c) => c._id.toString()));
+    const activeSubCategoryIds = new Set(
+      subCategories.map((s) => s._id.toString()),
+    );
+    // Hide videos whose every category or every subcategory is InActive.
+    const videos = allVideos.filter(
+      (video) =>
+        this.asArray(video.category).some((id) =>
+          activeCategoryIds.has(id.toString()),
+        ) &&
+        this.asArray(video.subCategory).some((id) =>
+          activeSubCategoryIds.has(id.toString()),
+        ),
+    );
 
     return {
       app_name: process.env.APP_NAME || 'Task Pilot',

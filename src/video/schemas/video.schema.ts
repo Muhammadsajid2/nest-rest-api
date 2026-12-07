@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
 import { User } from '../../users/schemas/user.schema';
+import { RecordStatus } from '../../constants/status.constant';
 import { Category } from '../../category/schemas/category.schema';
 import { SubCategory } from '../../sub-category/schemas/sub-category.schema';
 import { VideoLinkType } from '../constants/link-type.enum';
@@ -51,6 +52,13 @@ export class Video extends Document {
 
   @Prop({ type: Boolean, default: false })
   highlights: boolean;
+
+  @Prop({
+    type: String,
+    enum: Object.values(RecordStatus),
+    default: RecordStatus.ACTIVE,
+  })
+  status: RecordStatus;
 
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name })
   createdBy: mongoose.Schema.Types.ObjectId;
